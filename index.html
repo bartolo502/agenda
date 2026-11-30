@@ -441,11 +441,13 @@ function abrirMenu(){
     <button id="mBuscar">🔎 <span>Buscar paciente<small>Ver todas las citas de una persona</small></span></button>
     <button id="mImportar">📥 <span>Importar citas<small>Cargar un archivo .json con citas</small></span></button>
     <button id="mExportar">💾 <span>Descargar copia de seguridad<small>Todas las citas en un archivo</small></span></button>
+    <button id="mEmail">📧 <span>Enviar resumen por email<small>PDF con las próximas citas, ahora mismo</small></span></button>
     ${MODO_DEMO?"":`<button id="mSalir">🚪 <span>Cerrar sesión</span></button>`}
   </div>`);
   v.querySelector("#mBuscar").onclick=abrirBuscar;
   v.querySelector("#mImportar").onclick=()=>{ cerrarHoja(); $("#ficheroImportar").click(); };
   v.querySelector("#mExportar").onclick=exportar;
+  v.querySelector("#mEmail").onclick=enviarEmail;
   v.querySelector("#mSalir")?.addEventListener("click", async()=>{ await Datos.salir(); location.reload(); });
 }
 
@@ -464,6 +466,18 @@ function abrirBuscar(){
   v.querySelector("#bTxt").addEventListener("input",buscar);
   v.querySelector("#bRes").addEventListener("click",async e=>{ const b=e.target.closest("[data-saltar]"); if(!b) return; S.fecha=b.dataset.saltar; S.vista="dia"; cerrarHoja(); await cargar(); pintar(); scrollAHora(); });
   setTimeout(()=>v.querySelector("#bTxt").focus(),250);
+}
+
+async function enviarEmail(){
+  cerrarHoja();
+  if(MODO_DEMO || !CFG.ENVIO_URL){ toast("El envío por email no está configurado"); return; }
+  toast("Enviando resumen…");
+  try{
+    const idToken = await auth.currentUser.getIdToken();
+    const r = await fetch(CFG.ENVIO_URL, { method:"POST", body: JSON.stringify({ idToken }) });
+    const j = await r.json();
+    toast(j.ok ? "📧 " + j.msg : "No se pudo enviar: " + j.msg);
+  }catch(e){ console.error(e); toast("No se pudo enviar. ¿Hay conexión?"); }
 }
 
 async function exportar(){
