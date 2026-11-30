@@ -271,6 +271,10 @@ const Datos = MODO_DEMO ? {
   async editar(id,c){ await escribir(F.updateDoc(F.doc(this.col(),id),{...c,editada:F.serverTimestamp()})); return {...c,id}; },
   async borrar(id){ await escribir(F.deleteDoc(F.doc(this.col(),id))); },
   async todas(){ const r=await F.getDocs(this.col()); return r.docs.map(d=>limpia(d.id,d.data())); },
+  escuchar(desde, alCambiar, alFallar){
+    return F.onSnapshot(F.query(this.col(), F.where("fecha",">=",desde)),
+      snap => alCambiar(snap.docs.map(d=>limpia(d.id,d.data()))), alFallar);
+  },
   async salir(){ await F.signOut(auth); }
 };
 
@@ -280,7 +284,8 @@ const Datos = MODO_DEMO ? {
 const S = {
   vista: (()=>{ try{ return localStorage.getItem("agenda_vista") || (innerWidth>=760?"semana":"dia"); }catch{ return "dia"; } })(),
   fecha: ahoraEspana().fecha,
-  citas: [], rangoCargado: null, cargando:false
+  citas: [], rangoCargado: null, cargando:false,
+  vivas: [], antiguas: [], rangoAntiguo: null, desde: sumarDias(ahoraEspana().fecha,-120), turno: 0
 };
 
 function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2600); }
@@ -288,13 +293,37 @@ function toast(t){ const d=document.createElement("div"); d.className="toast"; d
 function rangoNecesario(){
   return [sumarDias(lunesDe(inicioMes(S.fecha)),-7), sumarDias(finMes(S.fecha),14)];
 }
+const esperarMax = (p, ms) => Promise.race([p, new Promise((_,ko)=>setTimeout(()=>ko(new Error("lento")), ms))]);
+// Junta las citas en vivo (desde hace 4 meses en adelante) con las antiguas que se hayan pedido
+function recombinar(){
+  const ids=new Set(S.vivas.map(c=>c.id));
+  S.citas=[...S.vivas, ...S.antiguas.filter(c=>c.fecha<S.desde && !ids.has(c.id))];
+}
 async function cargar(forzar){
   const [a,b]=rangoNecesario();
-  if(!forzar && S.rangoCargado && S.rangoCargado[0]<=a && S.rangoCargado[1]>=b) return;
+  if(MODO_DEMO){
+    if(!forzar && S.rangoCargado && S.rangoCargado[0]<=a && S.rangoCargado[1]>=b) return;
+    S.citas = await Datos.rango(a,b); S.rangoCargado=[a,b]; pintar(); return;
+  }
+  // Lo reciente y futuro llega solo (en vivo). Solo se piden al servidor meses de hace más de 4 meses.
+  if(a>=S.desde) return;
+  const hasta = b<S.desde ? b : sumarDias(S.desde,-1);
+  if(!forzar && S.rangoAntiguo && S.rangoAntiguo[0]<=a && S.rangoAntiguo[1]>=hasta) return;
+  const turno=++S.turno;           // si cambia de mes otra vez, esta petición queda descartada
   S.cargando=true; pintar();
-  try{ S.citas = await Datos.rango(a,b); S.rangoCargado=[a,b]; }
-  catch(e){ console.error(e); toast("No se pudieron cargar las citas. Revisa la conexión."); }
-  S.cargando=false; pintar();
+  try{
+    const r = await esperarMax(Datos.rango(a,hasta), 12000);
+    if(turno!==S.turno) return;
+    S.antiguas=r; S.rangoAntiguo=[a,hasta]; recombinar();
+  }catch(e){ if(turno===S.turno){ console.error(e); toast("Conexión lenta: se muestran las citas guardadas en el móvil"); } }
+  finally{ if(turno===S.turno){ S.cargando=false; pintar(); } }
+}
+// Cambios hechos aquí: lo reciente lo actualiza la escucha en vivo; lo antiguo, a mano
+function aplicarLocal(id, datos){
+  if(MODO_DEMO){ S.citas=S.citas.filter(x=>x.id!==id); if(datos) S.citas.push({...datos,id}); return; }
+  S.antiguas=S.antiguas.filter(x=>x.id!==id);
+  if(datos && datos.fecha<S.desde) S.antiguas.push({...datos,id});
+  recombinar();
 }
 const citasDe = f => S.citas.filter(c=>c.fecha===f).sort((x,y)=>x.hora.localeCompare(y.hora));
 
@@ -426,8 +455,8 @@ function abrirCita(cita, preset={}){
     if(!datos.paciente) return;
     const b=v.querySelector("#btnGuardar"); b.disabled=true; b.textContent="Guardando…";
     try{
-      if(nueva){ const n=await Datos.crear(datos); S.citas.push(n); }
-      else { const n=await Datos.editar(c.id,datos); S.citas=S.citas.map(x=>x.id===c.id?n:x); }
+      if(nueva){ const n=await Datos.crear(datos); aplicarLocal(n.id,datos); }
+      else { await Datos.editar(c.id,datos); aplicarLocal(c.id,datos); }
       cerrarHoja(); toast(nueva?"Cita guardada":"Cita actualizada");
       if(datos.fecha!==S.fecha && S.vista==="dia"){ S.fecha=datos.fecha; await cargar(); }
       pintar();
@@ -437,7 +466,7 @@ function abrirCita(cita, preset={}){
     const b=v.querySelector("#btnBorrar");
     if(b.dataset.ok!=="1"){ b.dataset.ok="1"; b.textContent="¿Seguro? Toca otra vez"; setTimeout(()=>{ if(b.isConnected){ b.dataset.ok=""; b.textContent="Borrar"; } },3000); return; }
     b.disabled=true;
-    try{ await Datos.borrar(c.id); S.citas=S.citas.filter(x=>x.id!==c.id); cerrarHoja(); toast("Cita borrada"); pintar(); }
+    try{ await Datos.borrar(c.id); aplicarLocal(c.id,null); cerrarHoja(); toast("Cita borrada"); pintar(); }
     catch(err){ console.error(err); toast("No se pudo borrar."); b.disabled=false; }
   });
 }
@@ -548,7 +577,7 @@ $("#ficheroImportar").addEventListener("change", async e=>{
   v.querySelector("#iNo").onclick=cerrarHoja;
   v.querySelector("#iSi").onclick=async()=>{
     const b=v.querySelector("#iSi"); b.disabled=true; b.textContent="Importando…";
-    try{ await Datos.crearVarias(nuevas); cerrarHoja(); toast(`${nuevas.length} citas importadas`); await cargar(true); }
+    try{ await Datos.crearVarias(nuevas); cerrarHoja(); toast(`${nuevas.length} citas importadas`); S.rangoAntiguo=null; await cargar(true); }
     catch(err){ console.error(err); toast("Error al importar"); b.disabled=false; b.textContent="Importar"; }
   };
 });
@@ -591,7 +620,7 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape") cerrarHoja(); });
 // reloj de España + línea de "ahora"
 let ultimoMin=-1;
 setInterval(()=>{ const a=ahoraEspana(); $("#reloj").textContent=a.hora; if(a.min!==ultimoMin){ ultimoMin=a.min; if(!document.querySelector(".velo")) pintar(); } }, 15000);
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden && !document.querySelector(".velo")) cargar(true); });
+document.addEventListener("visibilitychange",()=>{ if(MODO_DEMO && !document.hidden && !document.querySelector(".velo")) cargar(true); });
 
 /* =========================================================
    ARRANQUE
@@ -599,7 +628,16 @@ document.addEventListener("visibilitychange",()=>{ if(!document.hidden && !docum
 async function entrarApp(){
   $("#login").classList.add("oculto"); $("#app").classList.remove("oculto");
   $("#reloj").textContent=ahoraEspana().hora;
-  pintar(); await cargar(true); scrollAHora();
+  if(MODO_DEMO){ pintar(); await cargar(true); scrollAHora(); return; }
+  let primera=true;
+  S.cargando=true; pintar();
+  const quitarAviso=setTimeout(()=>{ if(primera){ S.cargando=false; pintar(); } }, 12000);
+  Datos.escuchar(S.desde, lista=>{
+    S.vivas=lista; recombinar();
+    if(primera){ primera=false; clearTimeout(quitarAviso); S.cargando=false; pintar(); scrollAHora(); }
+    else if(!document.querySelector(".velo")) pintar();
+  }, err=>{ console.error(err); S.cargando=false; pintar(); toast("Problema de conexión con la agenda. Recarga la página."); });
+  cargar();
 }
 async function inicio(){
   document.querySelectorAll(".nombreClinica").forEach(e=>e.textContent=CFG.NOMBRE_CLINICA);
