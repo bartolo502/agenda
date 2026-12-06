@@ -17,7 +17,7 @@
   :root{
     --verde:#2f7d5b; --verde-2:#e7f3ec; --verde-3:#cfe7d9;
     --texto:#1d2521; --suave:#66736c; --linea:#e6ebe8; --fondo:#f7f9f8;
-    --rojo:#d64545; --hora-h:88px; --blanco:#fff;
+    --rojo:#d64545; --hora-h:124px; --blanco:#fff;
     --sombra:0 8px 30px rgba(20,40,30,.15);
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -94,8 +94,9 @@
   .cita.lista{border-color:#27ae60;border-left-color:var(--color-t,var(--verde))}
   .cita .dieta{position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:7px;border:2px solid #f2994a;background:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:#fff;line-height:1}
   .cita.lista .dieta{background:#27ae60;border-color:#27ae60}
-  .semana .cita{padding-right:20px}
-  .semana .cita .dieta{width:17px;height:17px;font-size:11px;border-radius:5px;top:2px;right:2px}
+  .semana .cita{padding:3px 4px 22px 4px}
+  .semana .cita b{white-space:normal;word-break:break-word;line-height:1.2;max-height:2.4em;overflow:hidden}
+  .semana .cita .dieta{width:18px;height:18px;font-size:11px;border-radius:5px;top:auto;bottom:3px;right:3px}
   .mes .mini{border:1.5px solid #f2994a}
   .mes .mini.lista{border-color:#27ae60}
   .sino{display:flex;gap:8px}
@@ -152,7 +153,7 @@
   @media (min-width:760px){
     .velo{align-items:center}
     .hoja{border-radius:22px}
-    :root{--hora-h:64px}
+    :root{--hora-h:104px}
   }
 </style>
 </head>
@@ -358,9 +359,9 @@ function htmlRejilla(dias){
   const alto=(H1-H0+1)*hh;
   const cols=dias.map(f=>{
     const citas=columnas(citasDe(f)).map(c=>{
-      const top=Math.max(0,(c._ini-H0*60)/60*hh), h=Math.max(20,c.duracion/60*hh-6);
+      const top=Math.max(0,(c._ini-H0*60)/60*hh), h=Math.max(24,c.duracion/60*hh-8);
       const w=100/c._ncol;
-      return `<button class="cita ${c.dieta?"lista":""}" data-cita="${esc(c.id)}" style="${estiloTipo(c.tipo)};top:${top+3}px;height:${h}px;left:calc(${c._col*w}% + 2px);width:calc(${w}% - 4px);right:auto">
+      return `<button class="cita ${c.dieta?"lista":""}" data-cita="${esc(c.id)}" style="${estiloTipo(c.tipo)};top:${top+4}px;height:${h}px;left:calc(${c._col*w}% + 2px);width:calc(${w}% - 4px);right:auto">
         <span class="dieta" role="checkbox" aria-checked="${!!c.dieta}" aria-label="Dieta hecha" data-dieta="${esc(c.id)}">${c.dieta?"✓":""}</span><b>${esc(c.paciente)}</b><small>${c.hora}${semana?"":" – "+deMin(c._fin)}</small>${semana?"":` <small class="etq">· ${esc(etiqueta(c))}</small>`}${!semana&&c.notas&&h>50?`<br><small>${esc(c.notas)}</small>`:""}</button>`;}).join("");
     const linea = f===ahora.fecha && ahora.min>=H0*60 && ahora.min<=(H1+1)*60 ? `<div class="linea-ahora" style="top:${(ahora.min-H0*60)/60*hh}px"></div>` : "";
     return `<div class="col ${f===ahora.fecha?"hoy-col":""}" data-col="${f}" style="height:${alto}px">${citas}${linea}</div>`;
