@@ -98,6 +98,10 @@
   .semana .cita .dieta{width:17px;height:17px;font-size:11px;border-radius:5px;top:2px;right:2px}
   .mes .mini{border:1.5px solid #f2994a}
   .mes .mini.lista{border-color:#27ae60}
+  .sino{display:flex;gap:8px}
+  .sino button{flex:1;min-height:50px;border:2px solid var(--linea);border-radius:12px;font-weight:700;font-size:16px;color:var(--suave)}
+  .sino button.si{background:#27ae60;border-color:#27ae60;color:#fff}
+  .sino button.no{background:#fdf0e5;border-color:#f2994a;color:#b35900}
   .check-dieta{display:flex;align-items:center;gap:10px;font-weight:600;padding:12px;border:1.5px solid var(--linea);border-radius:12px;cursor:pointer}
   .check-dieta input{width:24px;height:24px;accent-color:#27ae60}
   .cita b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -354,9 +358,9 @@ function htmlRejilla(dias){
   const alto=(H1-H0+1)*hh;
   const cols=dias.map(f=>{
     const citas=columnas(citasDe(f)).map(c=>{
-      const top=Math.max(0,(c._ini-H0*60)/60*hh), h=Math.max(22,c.duracion/60*hh-2);
+      const top=Math.max(0,(c._ini-H0*60)/60*hh), h=Math.max(20,c.duracion/60*hh-6);
       const w=100/c._ncol;
-      return `<button class="cita ${c.dieta?"lista":""}" data-cita="${esc(c.id)}" style="${estiloTipo(c.tipo)};top:${top}px;height:${h}px;left:calc(${c._col*w}% + 2px);width:calc(${w}% - 4px);right:auto">
+      return `<button class="cita ${c.dieta?"lista":""}" data-cita="${esc(c.id)}" style="${estiloTipo(c.tipo)};top:${top+3}px;height:${h}px;left:calc(${c._col*w}% + 2px);width:calc(${w}% - 4px);right:auto">
         <span class="dieta" role="checkbox" aria-checked="${!!c.dieta}" aria-label="Dieta hecha" data-dieta="${esc(c.id)}">${c.dieta?"✓":""}</span><b>${esc(c.paciente)}</b><small>${c.hora}${semana?"":" – "+deMin(c._fin)}</small>${semana?"":` <small class="etq">· ${esc(etiqueta(c))}</small>`}${!semana&&c.notas&&h>50?`<br><small>${esc(c.notas)}</small>`:""}</button>`;}).join("");
     const linea = f===ahora.fecha && ahora.min>=H0*60 && ahora.min<=(H1+1)*60 ? `<div class="linea-ahora" style="top:${(ahora.min-H0*60)/60*hh}px"></div>` : "";
     return `<div class="col ${f===ahora.fecha?"hoy-col":""}" data-col="${f}" style="height:${alto}px">${citas}${linea}</div>`;
@@ -414,7 +418,7 @@ function abrirCita(cita, preset={}){
       </div>
       <div class="campo"><label for="fDur">Duración</label><select id="fDur">${durs.map(m=>`<option value="${m}" ${m===c.duracion?"selected":""}>${m<60?m+" min":(m%60?Math.floor(m/60)+" h "+m%60+" min":m/60+" h")}</option>`).join("")}</select></div>
       <div class="campo"><label for="fNotas">Notas</label><textarea id="fNotas" rows="3" placeholder="Opcional">${esc(c.notas)}</textarea></div>
-      <div class="campo"><label class="check-dieta"><input type="checkbox" id="fDieta" ${c.dieta?"checked":""}> Dieta hecha</label></div>
+      <div class="campo"><label>Dieta hecha</label><div class="sino" id="fDieta"><button type="button" data-v="1" class="${c.dieta?"sel si":""}">✓ Sí</button><button type="button" data-v="0" class="${c.dieta?"":"sel no"}">No</button></div></div>
       <div id="avisoSolape"></div>
       <div class="acciones">
         ${nueva?"":`<button type="button" class="btn btn-peligro" id="btnBorrar">Borrar</button>`}
@@ -429,12 +433,13 @@ function abrirCita(cita, preset={}){
     v.querySelector("#avisoSolape").innerHTML = choca.length ? `<div class="aviso">⚠️ Coincide con: ${choca.map(x=>`${x.hora} ${esc(x.paciente)}`).join(", ")}</div>` : "";
   };
   v.querySelector("#fTipo").addEventListener("click",e=>{ const b=e.target.closest("[data-tipo]"); if(!b) return; tipoSel=b.dataset.tipo; v.querySelectorAll("#fTipo button").forEach(x=>x.classList.toggle("sel",x===b)); const tt=v.querySelector("#fTipoTexto"); tt.classList.toggle("oculto",tipoSel!=="otro"); if(tipoSel==="otro") tt.focus(); });
+  v.querySelector("#fDieta").addEventListener("click",e=>{ const b=e.target.closest("[data-v]"); if(!b) return; v.querySelectorAll("#fDieta button").forEach(x=>x.className=x===b?(b.dataset.v==="1"?"sel si":"sel no"):""); });
   ["#fFecha","#fHora","#fDur"].forEach(s=>v.querySelector(s).addEventListener("change",revisar)); revisar();
   if(nueva) setTimeout(()=>v.querySelector("#fPac").focus(),250);
 
   v.querySelector("#formCita").addEventListener("submit", async e=>{
     e.preventDefault();
-    const datos={ paciente:v.querySelector("#fPac").value.trim(), fecha:v.querySelector("#fFecha").value, hora:v.querySelector("#fHora").value, duracion:+v.querySelector("#fDur").value, tipo:tipoSel, tipoTexto: tipoSel==="otro" ? v.querySelector("#fTipoTexto").value.trim() : "", notas:v.querySelector("#fNotas").value.trim(), dieta:v.querySelector("#fDieta").checked };
+    const datos={ paciente:v.querySelector("#fPac").value.trim(), fecha:v.querySelector("#fFecha").value, hora:v.querySelector("#fHora").value, duracion:+v.querySelector("#fDur").value, tipo:tipoSel, tipoTexto: tipoSel==="otro" ? v.querySelector("#fTipoTexto").value.trim() : "", notas:v.querySelector("#fNotas").value.trim(), dieta:!!v.querySelector("#fDieta .si") };
     if(!datos.paciente) return;
     const b=v.querySelector("#btnGuardar"); b.disabled=true; b.textContent="Guardando…";
     try{
