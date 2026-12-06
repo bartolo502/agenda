@@ -90,6 +90,16 @@
   .col.hoy-col{background-color:#fbfdfc}
   .cita{position:absolute;left:3px;right:3px;background:var(--fondo-t,var(--verde-2));border-left:4px solid var(--color-t,var(--verde));border-radius:8px;padding:4px 6px;overflow:hidden;font-size:13px;line-height:1.25;text-align:left;box-shadow:0 1px 2px rgba(0,0,0,.06)}
   .cita:active{filter:brightness(.95)}
+  .cita{border:2px solid #f2994a;border-left:4px solid var(--color-t,var(--verde));padding-right:30px}
+  .cita.lista{border-color:#27ae60;border-left-color:var(--color-t,var(--verde))}
+  .cita .dieta{position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:7px;border:2px solid #f2994a;background:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:#fff;line-height:1}
+  .cita.lista .dieta{background:#27ae60;border-color:#27ae60}
+  .semana .cita{padding-right:20px}
+  .semana .cita .dieta{width:17px;height:17px;font-size:11px;border-radius:5px;top:2px;right:2px}
+  .mes .mini{border:1.5px solid #f2994a}
+  .mes .mini.lista{border-color:#27ae60}
+  .check-dieta{display:flex;align-items:center;gap:10px;font-weight:600;padding:12px;border:1.5px solid var(--linea);border-radius:12px;cursor:pointer}
+  .check-dieta input{width:24px;height:24px;accent-color:#27ae60}
   .cita b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .cita small{color:var(--suave)}
   .cita .etq{color:var(--color-t);font-weight:600}
@@ -237,7 +247,8 @@ const FB_CFG = CFG.FIREBASE || {};
 const MODO_DEMO = !FB_CFG.apiKey || !FB_CFG.projectId;
 const FB_VER = "12.19.0", FB_URL = n => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${n}.js`;
 let F = null, auth = null, db = null, uid = null; // funciones y objetos de Firebase
-const limpia = (id,c) => ({ id, fecha:c.fecha, hora:String(c.hora).slice(0,5), duracion:+c.duracion||30, tipo:tipoDe(c.tipo).id, tipoTexto:c.tipoTexto||"", paciente:c.paciente||"", notas:c.notas||"" });
+const limpia = (id,c) => ({ id, fecha:c.fecha, hora:String(c.hora).slice(0,5), duracion:+c.duracion||30, tipo:tipoDe(c.tipo).id, tipoTexto:c.tipoTexto||"", paciente:c.paciente||"", notas:c.notas||"", dieta:!!c.dieta });
+const limpiaSinId = c => { const {id,_ini,_fin,_col,_ncol,...r}=c; return r; };
 const esperar = ms => new Promise(r=>setTimeout(r,ms));
 // Firestore guarda los cambios en el móvil al momento y los sube cuando hay conexión.
 // Si no hay cobertura, no nos quedamos esperando: seguimos y se sincroniza después.
@@ -271,10 +282,6 @@ const Datos = MODO_DEMO ? {
   async editar(id,c){ await escribir(F.updateDoc(F.doc(this.col(),id),{...c,editada:F.serverTimestamp()})); return {...c,id}; },
   async borrar(id){ await escribir(F.deleteDoc(F.doc(this.col(),id))); },
   async todas(){ const r=await F.getDocs(this.col()); return r.docs.map(d=>limpia(d.id,d.data())); },
-  escuchar(desde, alCambiar, alFallar){
-    return F.onSnapshot(F.query(this.col(), F.where("fecha",">=",desde)),
-      snap => alCambiar(snap.docs.map(d=>limpia(d.id,d.data()))), alFallar);
-  },
   async salir(){ await F.signOut(auth); }
 };
 
@@ -284,8 +291,7 @@ const Datos = MODO_DEMO ? {
 const S = {
   vista: (()=>{ try{ return localStorage.getItem("agenda_vista") || (innerWidth>=760?"semana":"dia"); }catch{ return "dia"; } })(),
   fecha: ahoraEspana().fecha,
-  citas: [], rangoCargado: null, cargando:false,
-  vivas: [], antiguas: [], rangoAntiguo: null, desde: sumarDias(ahoraEspana().fecha,-120), turno: 0
+  citas: [], rangoCargado: null, cargando:false
 };
 
 function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2600); }
@@ -293,37 +299,13 @@ function toast(t){ const d=document.createElement("div"); d.className="toast"; d
 function rangoNecesario(){
   return [sumarDias(lunesDe(inicioMes(S.fecha)),-7), sumarDias(finMes(S.fecha),14)];
 }
-const esperarMax = (p, ms) => Promise.race([p, new Promise((_,ko)=>setTimeout(()=>ko(new Error("lento")), ms))]);
-// Junta las citas en vivo (desde hace 4 meses en adelante) con las antiguas que se hayan pedido
-function recombinar(){
-  const ids=new Set(S.vivas.map(c=>c.id));
-  S.citas=[...S.vivas, ...S.antiguas.filter(c=>c.fecha<S.desde && !ids.has(c.id))];
-}
 async function cargar(forzar){
   const [a,b]=rangoNecesario();
-  if(MODO_DEMO){
-    if(!forzar && S.rangoCargado && S.rangoCargado[0]<=a && S.rangoCargado[1]>=b) return;
-    S.citas = await Datos.rango(a,b); S.rangoCargado=[a,b]; pintar(); return;
-  }
-  // Lo reciente y futuro llega solo (en vivo). Solo se piden al servidor meses de hace más de 4 meses.
-  if(a>=S.desde) return;
-  const hasta = b<S.desde ? b : sumarDias(S.desde,-1);
-  if(!forzar && S.rangoAntiguo && S.rangoAntiguo[0]<=a && S.rangoAntiguo[1]>=hasta) return;
-  const turno=++S.turno;           // si cambia de mes otra vez, esta petición queda descartada
+  if(!forzar && S.rangoCargado && S.rangoCargado[0]<=a && S.rangoCargado[1]>=b) return;
   S.cargando=true; pintar();
-  try{
-    const r = await esperarMax(Datos.rango(a,hasta), 12000);
-    if(turno!==S.turno) return;
-    S.antiguas=r; S.rangoAntiguo=[a,hasta]; recombinar();
-  }catch(e){ if(turno===S.turno){ console.error(e); toast("Conexión lenta: se muestran las citas guardadas en el móvil"); } }
-  finally{ if(turno===S.turno){ S.cargando=false; pintar(); } }
-}
-// Cambios hechos aquí: lo reciente lo actualiza la escucha en vivo; lo antiguo, a mano
-function aplicarLocal(id, datos){
-  if(MODO_DEMO){ S.citas=S.citas.filter(x=>x.id!==id); if(datos) S.citas.push({...datos,id}); return; }
-  S.antiguas=S.antiguas.filter(x=>x.id!==id);
-  if(datos && datos.fecha<S.desde) S.antiguas.push({...datos,id});
-  recombinar();
+  try{ S.citas = await Datos.rango(a,b); S.rangoCargado=[a,b]; }
+  catch(e){ console.error(e); toast("No se pudieron cargar las citas. Revisa la conexión."); }
+  S.cargando=false; pintar();
 }
 const citasDe = f => S.citas.filter(c=>c.fecha===f).sort((x,y)=>x.hora.localeCompare(y.hora));
 
@@ -374,8 +356,8 @@ function htmlRejilla(dias){
     const citas=columnas(citasDe(f)).map(c=>{
       const top=Math.max(0,(c._ini-H0*60)/60*hh), h=Math.max(22,c.duracion/60*hh-2);
       const w=100/c._ncol;
-      return `<button class="cita" data-cita="${esc(c.id)}" style="${estiloTipo(c.tipo)};top:${top}px;height:${h}px;left:calc(${c._col*w}% + 2px);width:calc(${w}% - 4px);right:auto">
-        <b>${esc(c.paciente)}</b><small>${c.hora}${semana?"":" – "+deMin(c._fin)}</small>${semana?"":` <small class="etq">· ${esc(etiqueta(c))}</small>`}${!semana&&c.notas&&h>50?`<br><small>${esc(c.notas)}</small>`:""}</button>`;}).join("");
+      return `<button class="cita ${c.dieta?"lista":""}" data-cita="${esc(c.id)}" style="${estiloTipo(c.tipo)};top:${top}px;height:${h}px;left:calc(${c._col*w}% + 2px);width:calc(${w}% - 4px);right:auto">
+        <span class="dieta" role="checkbox" aria-checked="${!!c.dieta}" aria-label="Dieta hecha" data-dieta="${esc(c.id)}">${c.dieta?"✓":""}</span><b>${esc(c.paciente)}</b><small>${c.hora}${semana?"":" – "+deMin(c._fin)}</small>${semana?"":` <small class="etq">· ${esc(etiqueta(c))}</small>`}${!semana&&c.notas&&h>50?`<br><small>${esc(c.notas)}</small>`:""}</button>`;}).join("");
     const linea = f===ahora.fecha && ahora.min>=H0*60 && ahora.min<=(H1+1)*60 ? `<div class="linea-ahora" style="top:${(ahora.min-H0*60)/60*hh}px"></div>` : "";
     return `<div class="col ${f===ahora.fecha?"hoy-col":""}" data-col="${f}" style="height:${alto}px">${citas}${linea}</div>`;
   }).join("");
@@ -388,7 +370,7 @@ function htmlMes(){
   let h=DIAS.map(d=>`<div class="cab">${d}</div>`).join("");
   for(let f=ini; f<=fin; f=sumarDias(f,1)){
     const cs=citasDe(f), max=3;
-    h+=`<button data-ir-dia="${f}" class="${f.slice(0,7)!==mes?"fuera":""} ${f===hoy?"hoy":""}"><span class="num">${aUTC(f).getUTCDate()}</span>${cs.slice(0,max).map(c=>`<span class="mini" style="${estiloTipo(c.tipo)}">${+c.hora.slice(0,2)}:${c.hora.slice(3)} ${esc(c.paciente)}</span>`).join("")}${cs.length>max?`<span class="mas">+${cs.length-max} más</span>`:""}</button>`;
+    h+=`<button data-ir-dia="${f}" class="${f.slice(0,7)!==mes?"fuera":""} ${f===hoy?"hoy":""}"><span class="num">${aUTC(f).getUTCDate()}</span>${cs.slice(0,max).map(c=>`<span class="mini ${c.dieta?"lista":""}" style="${estiloTipo(c.tipo)}">${+c.hora.slice(0,2)}:${c.hora.slice(3)} ${esc(c.paciente)}</span>`).join("")}${cs.length>max?`<span class="mas">+${cs.length-max} más</span>`:""}</button>`;
   }
   return `<div class="mes">${h}</div>`;
 }
@@ -432,6 +414,7 @@ function abrirCita(cita, preset={}){
       </div>
       <div class="campo"><label for="fDur">Duración</label><select id="fDur">${durs.map(m=>`<option value="${m}" ${m===c.duracion?"selected":""}>${m<60?m+" min":(m%60?Math.floor(m/60)+" h "+m%60+" min":m/60+" h")}</option>`).join("")}</select></div>
       <div class="campo"><label for="fNotas">Notas</label><textarea id="fNotas" rows="3" placeholder="Opcional">${esc(c.notas)}</textarea></div>
+      <div class="campo"><label class="check-dieta"><input type="checkbox" id="fDieta" ${c.dieta?"checked":""}> Dieta hecha</label></div>
       <div id="avisoSolape"></div>
       <div class="acciones">
         ${nueva?"":`<button type="button" class="btn btn-peligro" id="btnBorrar">Borrar</button>`}
@@ -451,12 +434,12 @@ function abrirCita(cita, preset={}){
 
   v.querySelector("#formCita").addEventListener("submit", async e=>{
     e.preventDefault();
-    const datos={ paciente:v.querySelector("#fPac").value.trim(), fecha:v.querySelector("#fFecha").value, hora:v.querySelector("#fHora").value, duracion:+v.querySelector("#fDur").value, tipo:tipoSel, tipoTexto: tipoSel==="otro" ? v.querySelector("#fTipoTexto").value.trim() : "", notas:v.querySelector("#fNotas").value.trim() };
+    const datos={ paciente:v.querySelector("#fPac").value.trim(), fecha:v.querySelector("#fFecha").value, hora:v.querySelector("#fHora").value, duracion:+v.querySelector("#fDur").value, tipo:tipoSel, tipoTexto: tipoSel==="otro" ? v.querySelector("#fTipoTexto").value.trim() : "", notas:v.querySelector("#fNotas").value.trim(), dieta:v.querySelector("#fDieta").checked };
     if(!datos.paciente) return;
     const b=v.querySelector("#btnGuardar"); b.disabled=true; b.textContent="Guardando…";
     try{
-      if(nueva){ const n=await Datos.crear(datos); aplicarLocal(n.id,datos); }
-      else { await Datos.editar(c.id,datos); aplicarLocal(c.id,datos); }
+      if(nueva){ const n=await Datos.crear(datos); S.citas.push(n); }
+      else { const n=await Datos.editar(c.id,datos); S.citas=S.citas.map(x=>x.id===c.id?n:x); }
       cerrarHoja(); toast(nueva?"Cita guardada":"Cita actualizada");
       if(datos.fecha!==S.fecha && S.vista==="dia"){ S.fecha=datos.fecha; await cargar(); }
       pintar();
@@ -466,7 +449,7 @@ function abrirCita(cita, preset={}){
     const b=v.querySelector("#btnBorrar");
     if(b.dataset.ok!=="1"){ b.dataset.ok="1"; b.textContent="¿Seguro? Toca otra vez"; setTimeout(()=>{ if(b.isConnected){ b.dataset.ok=""; b.textContent="Borrar"; } },3000); return; }
     b.disabled=true;
-    try{ await Datos.borrar(c.id); aplicarLocal(c.id,null); cerrarHoja(); toast("Cita borrada"); pintar(); }
+    try{ await Datos.borrar(c.id); S.citas=S.citas.filter(x=>x.id!==c.id); cerrarHoja(); toast("Cita borrada"); pintar(); }
     catch(err){ console.error(err); toast("No se pudo borrar."); b.disabled=false; }
   });
 }
@@ -577,7 +560,7 @@ $("#ficheroImportar").addEventListener("change", async e=>{
   v.querySelector("#iNo").onclick=cerrarHoja;
   v.querySelector("#iSi").onclick=async()=>{
     const b=v.querySelector("#iSi"); b.disabled=true; b.textContent="Importando…";
-    try{ await Datos.crearVarias(nuevas); cerrarHoja(); toast(`${nuevas.length} citas importadas`); S.rangoAntiguo=null; await cargar(true); }
+    try{ await Datos.crearVarias(nuevas); cerrarHoja(); toast(`${nuevas.length} citas importadas`); await cargar(true); }
     catch(err){ console.error(err); toast("Error al importar"); b.disabled=false; b.textContent="Importar"; }
   };
 });
@@ -599,6 +582,8 @@ document.querySelectorAll(".vistas button").forEach(b=>b.onclick=()=>{ S.vista=b
 $("#tira").addEventListener("click",e=>{ const b=e.target.closest("[data-ir]"); if(b){ S.fecha=b.dataset.ir; pintar(); } });
 
 $("#main").addEventListener("click",e=>{
+  const dt=e.target.closest("[data-dieta]");
+  if(dt){ e.stopPropagation(); const c=S.citas.find(x=>String(x.id)===dt.dataset.dieta); if(c){ const dieta=!c.dieta; S.citas=S.citas.map(x=>x.id===c.id?{...x,dieta}:x); pintar(); toast(dieta?"✅ Dieta hecha":"Dieta pendiente"); Datos.editar(c.id,{...limpiaSinId(c),dieta}).catch(err=>console.error(err)); } return; }
   const ct=e.target.closest("[data-cita]"); if(ct){ const c=S.citas.find(x=>String(x.id)===ct.dataset.cita); if(c) abrirCita(c); return; }
   const d=e.target.closest("[data-ir-dia]"); if(d){ S.fecha=d.dataset.irDia; S.vista="dia"; pintar(); scrollAHora(); return; }
   const col=e.target.closest("[data-col]");
@@ -620,7 +605,7 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape") cerrarHoja(); });
 // reloj de España + línea de "ahora"
 let ultimoMin=-1;
 setInterval(()=>{ const a=ahoraEspana(); $("#reloj").textContent=a.hora; if(a.min!==ultimoMin){ ultimoMin=a.min; if(!document.querySelector(".velo")) pintar(); } }, 15000);
-document.addEventListener("visibilitychange",()=>{ if(MODO_DEMO && !document.hidden && !document.querySelector(".velo")) cargar(true); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden && !document.querySelector(".velo")) cargar(true); });
 
 /* =========================================================
    ARRANQUE
@@ -628,16 +613,7 @@ document.addEventListener("visibilitychange",()=>{ if(MODO_DEMO && !document.hid
 async function entrarApp(){
   $("#login").classList.add("oculto"); $("#app").classList.remove("oculto");
   $("#reloj").textContent=ahoraEspana().hora;
-  if(MODO_DEMO){ pintar(); await cargar(true); scrollAHora(); return; }
-  let primera=true;
-  S.cargando=true; pintar();
-  const quitarAviso=setTimeout(()=>{ if(primera){ S.cargando=false; pintar(); } }, 12000);
-  Datos.escuchar(S.desde, lista=>{
-    S.vivas=lista; recombinar();
-    if(primera){ primera=false; clearTimeout(quitarAviso); S.cargando=false; pintar(); scrollAHora(); }
-    else if(!document.querySelector(".velo")) pintar();
-  }, err=>{ console.error(err); S.cargando=false; pintar(); toast("Problema de conexión con la agenda. Recarga la página."); });
-  cargar();
+  pintar(); await cargar(true); scrollAHora();
 }
 async function inicio(){
   document.querySelectorAll(".nombreClinica").forEach(e=>e.textContent=CFG.NOMBRE_CLINICA);
