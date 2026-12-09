@@ -221,7 +221,7 @@ const tipoDe = t => TIPOS.find(x=>x.id===t) || TIPOS.find(x=>quitaTildes(x.nombr
 const tipoExacto = t => TIPOS.find(x=>x.id===t || quitaTildes(x.nombre)===quitaTildes(t)) || (quitaTildes(t).startsWith("primera")?TIPOS[1]:null);
 const etiqueta = c => (tipoDe(c.tipo).id==="otro" && c.tipoTexto) ? c.tipoTexto : tipoDe(c.tipo).nombre;
 const estiloTipo = t => { const x=tipoDe(t); return `--color-t:${x.color};--fondo-t:${x.fondo}`; };
-// El usuario "helen" se convierte en un correo interno para Firebase (helen@agenda.local)
+// El nombre de usuario se convierte en un correo interno para Firebase (usuario@agenda.local)
 const aEmail = u => { u=String(u||"").trim().toLowerCase(); return u.includes("@") ? u : `${u}@${(window.AGENDA_CONFIG&&window.AGENDA_CONFIG.DOMINIO_USUARIO)||"agenda.local"}`; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
